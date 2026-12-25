@@ -8,7 +8,9 @@
 [![Node.js](https://img.shields.io/node/v/@d1g1tal/watchr)](https://nodejs.org)
 [![TypeScript](https://img.shields.io/badge/TypeScript->=6.0.0-blue?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 
-A TypeScript-first file system watcher for Node.js, with file statistics and inode-based rename detection. Configure handlers in the options, then call `start()` to begin watching. No native binaries; one runtime dependency, `temporal-polyfill-lite`.
+A TypeScript-first file system watcher for Node.js, with file statistics and inode-based rename detection. Configure handlers in the options, then call `start()` to begin watching.
+
+Watchr uses Node.js's built-in `fs.watch` and ships no native addons. It declares two dependencies: `evicting-cache`, which is bundled, and `temporal-polyfill-lite`, which is loaded separately at runtime.
 
 Requires Node.js 24.6+; TypeScript projects require TypeScript 6+.
 

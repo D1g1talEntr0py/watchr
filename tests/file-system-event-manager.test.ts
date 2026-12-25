@@ -845,26 +845,35 @@ describe('Watchr native notification boundary', () => {
 	});
 
 	it('reconciles multiple removed subtrees without polling descendants of similarly named siblings', async () => {
+		vi.useFakeTimers({ toFake: [ 'setTimeout', 'clearTimeout', 'performance' ] });
 		const root = createTempRoot();
 		const directories = [ 'one', 'two', 'one-more' ];
 		for (const name of directories) {
 			mkdirSync(join(root, name, 'nested'), { recursive: true });
 			writeFileSync(join(root, name, 'nested', 'leaf'), 'x');
 		}
-		const watcher = await createReadyWatcher(root);
+		const watcher = await createReadyWatcher(root, { fallbackScanInterval: 50 });
 		const { events } = collectEvents(watcher);
 		const update = vi.spyOn(FileSystemStateManager.prototype, 'update');
 		const expected: string[] = [];
+		const removals: Promise<string>[] = [];
 		for (const name of [ 'one', 'two' ]) {
 			const path = join(root, name);
-			expected.push(path, join(path, 'nested'), join(path, 'nested', 'leaf'));
+			const nested = join(path, 'nested');
+			const leaf = join(nested, 'leaf');
+			expected.push(path, nested, leaf);
+			removals.push(
+				waitForEvent(watcher, FileSystemEvent.UNLINK_DIR, { path }),
+				waitForEvent(watcher, FileSystemEvent.UNLINK_DIR, { path: nested }),
+				waitForEvent(watcher, FileSystemEvent.UNLINK, { path: leaf })
+			);
 			rmSync(path, { recursive: true });
 			nativeWatchers.get(root)!.emit('change', 'rename', name);
 		}
-		await vi.waitFor(() => expect(events).toHaveLength(expected.length));
+		// Wait for direct reconciliation without advancing the clock into fallback scans.
+		await Promise.all(removals);
 		expect(events.map(({ path }) => path).sort()).toEqual(expected.sort());
-		const siblingPrefix = `${join(root, 'one-more')}${sep}`;
-		expect(update.mock.calls.filter(([ path ]) => path.startsWith(siblingPrefix))).toEqual([]);
+		expect(update.mock.calls.map(([ path ]) => path).sort()).toEqual(expected);
 	});
 
 	it('reconciles a directory-to-file replacement without removing surviving hardlink state', async () => {

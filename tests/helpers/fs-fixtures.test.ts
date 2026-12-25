@@ -1,8 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { renameSync, writeFileSync } from 'node:fs';
+import { EventEmitter } from 'node:events';
+import { renameSync, watch, writeFileSync, type FSWatcher } from 'node:fs';
 import { join } from 'node:path';
 import { Watchr } from '../../src/watchr';
 import { cleanupTempRoots, closeWatchers, collectEvents, createReadyWatcher, createTempRoot, createWatcher, observeEvent, waitForEvent } from './fs-fixtures';
+
+vi.mock('node:fs', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('node:fs')>();
+	return { ...actual, watch: vi.fn(actual.watch) };
+});
 
 afterEach(() => {
 	closeWatchers();
@@ -31,18 +37,25 @@ describe('constructor-time test recording', () => {
 		const from = join(root, 'before.txt');
 		const to = join(root, 'after.txt');
 		writeFileSync(from, 'value');
-		const watcher = await createReadyWatcher(root, { renameTimeout: 25 });
+		const native = new EventEmitter() as FSWatcher;
+		native.close = vi.fn();
+		vi.mocked(watch).mockReturnValueOnce(native);
+		const watcher = await createReadyWatcher(root);
 		const renamed = vi.fn();
 		observeEvent(watcher, 'rename', renamed, true);
 		const { events } = collectEvents(watcher);
 		const next = waitForEvent(watcher, 'rename', { path: from });
 		renameSync(from, to);
+		native.emit('change', 'change', 'before.txt');
+		native.emit('change', 'change', 'after.txt');
 		await next;
 		expect(renamed).toHaveBeenCalledExactlyOnceWith(expect.anything(), from, to);
 		expect(events).toEqual([ expect.objectContaining({ event: 'rename', path: from, pathNext: to, initial: false }) ]);
 		const final = join(root, 'final.txt');
 		const nextRename = waitForEvent(watcher, 'rename', { path: to });
 		renameSync(to, final);
+		native.emit('change', 'change', 'after.txt');
+		native.emit('change', 'change', 'final.txt');
 		await nextRename;
 		expect(renamed).toHaveBeenCalledTimes(1);
 		expect(events).toHaveLength(2);

@@ -16,7 +16,7 @@ describe('regression B5: importing the library must not install a global Tempora
 		expect(existsSync(distEntry), `${distEntry} missing after build`).toBe(true);
 
 		const script = `const temporalBeforeImport = globalThis.Temporal; await import(${JSON.stringify(pathToFileURL(distEntry).href)}); if (globalThis.Temporal !== temporalBeforeImport) throw new Error('Import modified globalThis.Temporal');`;
-		const result = spawnSync(process.execPath, [ '--input-type=module', '-e', script ], { encoding: 'utf8', timeout: 30_000 });
+		const result = spawnSync(process.execPath, [ '--input-type=module', '-e', script ], { encoding: 'utf-8', timeout: 30_000 });
 
 		expect(result.error).toBeUndefined();
 		expect(result.status, result.stderr || 'Import must preserve globalThis.Temporal').toBe(0);

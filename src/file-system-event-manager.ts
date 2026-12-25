@@ -132,9 +132,8 @@ export class FileSystemEventManager implements Closable {
 	static async newInstance(fileSystemPoller: FileSystemStateManager, watchr: Watchr, watcherConfig: WatchrConfig, hooks: WatchrEventHooks): Promise<FileSystemEventManager> {
 		const manager = new FileSystemEventManager(fileSystemPoller, watchr, watcherConfig, hooks);
 		watcherConfig.eventManager = manager;
-		try {
-			return await manager.#initializeEvents();
-		} finally {
+
+		try { return await manager.#initializeEvents() } finally {
 			manager.#initializing = false;
 			manager.#releaseInitialization();
 		}
@@ -241,7 +240,6 @@ export class FileSystemEventManager implements Closable {
 		this.#abortController.abort();
 		this.#ignore = undefined;
 		this.#regulars.clear();
-
 		this.#watcherFallback?.close();
 		this.#directoryScanner.close();
 		this.#watcher.removeListener(NodeWatcherEvent.CHANGE, this.#watcherChangeHandler);
@@ -281,7 +279,9 @@ export class FileSystemEventManager implements Closable {
 			if (singleEvents.length === 0) { return }
 
 			const events = singleEvents.map<Event>(({ type, stats }) => [ type, singleTargetPath, stats ]);
+
 			await this.#reconcileRemovedDirectories(events, regulars);
+
 			this.#onTargetEvents(events);
 
 			return;
@@ -329,12 +329,15 @@ export class FileSystemEventManager implements Closable {
 	 */
 	async #onInitialEvent(targetPath: Path): Promise<void> {
 		const events = await this.#fileSystemPoller.update(targetPath, this.#initialSymlinks?.has(targetPath) === true ? this.#initialSymlinkStatOptions : this.#initialStatOptions);
+
 		if (this.#abortSignal.aborted) { return }
+
 		if (!this.#initial) {
 			this.#onTargetEvents(events.map<Event>(({ type, stats }) => [ type, targetPath, stats ]));
 		} else if (this.#options.emitInitial === true) {
 			for (const { type, stats } of events) {
 				if (this.#abortSignal.aborted) { break }
+
 				this.#hooks.emitInitial(type, targetPath, stats);
 			}
 		}
@@ -404,9 +407,7 @@ export class FileSystemEventManager implements Closable {
 			const previousPriority = FileSystemEventManager.#eventPriorities.get(previousEvent[0]) ?? 0;
 			const currentPriority = FileSystemEventManager.#eventPriorities.get(targetEvent) ?? 0;
 
-			if (currentPriority > previousPriority) {
-				uniqueEvents[existingIndex] = event;
-			}
+			if (currentPriority > previousPriority) { uniqueEvents[existingIndex] = event }
 		}
 
 		return uniqueEvents;
@@ -419,8 +420,7 @@ export class FileSystemEventManager implements Closable {
 	 * @returns True when both events must be preserved
 	 */
 	static #isReplacementTransition(previousEvent: FileSystemEvent, currentEvent: FileSystemEvent): boolean {
-		return (previousEvent === FileSystemEvent.UNLINK && currentEvent === FileSystemEvent.ADD_DIR)
-			|| (previousEvent === FileSystemEvent.UNLINK_DIR && currentEvent === FileSystemEvent.ADD);
+		return (previousEvent === FileSystemEvent.UNLINK && currentEvent === FileSystemEvent.ADD_DIR) || (previousEvent === FileSystemEvent.UNLINK_DIR && currentEvent === FileSystemEvent.ADD);
 	}
 
 	/**
@@ -495,6 +495,7 @@ export class FileSystemEventManager implements Closable {
 
 		for (const [ targetEvent, targetPath ] of events) {
 			if (this.#watchrAbortSignal.aborted) { return }
+
 			if (targetEvent === FileSystemEvent.UNLINK && this.#filePath === undefined) {
 				this.#hooks.closeWatchers(dirname(targetPath), targetPath);
 			} else if (targetEvent === FileSystemEvent.UNLINK_DIR && this.#filePath === undefined) {
@@ -513,8 +514,10 @@ export class FileSystemEventManager implements Closable {
 	 */
 	#onWatcherEvent(event: NodeTargetEvent, targetPath: Path = '', isInitial: boolean = false): void | Promise<void> {
 		if (this.#abortSignal.aborted) { return }
+
 		if (this.#nodeEventHandler !== undefined) {
 			if (isInitial) { return this.#nodeEventHandler(event, targetPath, isInitial) }
+
 			try {
 				return this.#nodeEventHandler(event, targetPath, isInitial).catch((error: unknown) => {
 					if (!this.#abortSignal.aborted) { this.#hooks.reportError(error) }
@@ -524,6 +527,7 @@ export class FileSystemEventManager implements Closable {
 				return;
 			}
 		}
+
 		if (isInitial) { return this.#onInitialEvent(targetPath) }
 
 		this.#admitLivePath(targetPath);
@@ -596,8 +600,7 @@ export class FileSystemEventManager implements Closable {
 	 * @returns A sanitized error with a stable message and error code
 	 */
 	#sanitizeWatcherError(error: NodeJS.ErrnoException): Error {
-		const message = error.code ? `Watcher error (${error.code})` : 'Watcher error';
-		const sanitizedError = new Error(message, { cause: error }) as NodeJS.ErrnoException;
+		const sanitizedError = new Error(error.code ? `Watcher error (${error.code})` : 'Watcher error', { cause: error }) as NodeJS.ErrnoException;
 		sanitizedError.code = error.code ?? 'UNKNOWN';
 
 		return sanitizedError;

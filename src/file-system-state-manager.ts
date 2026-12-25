@@ -12,9 +12,9 @@ type InodeEntry = { inodeNumber: InodeNumber, inodeType: InodeType };
  * @internal
  */
 export class FileSystemStateManager {
-	#vacatedRetentionMs: number = renameTimeout;
+	#vacatedRetentionMs = renameTimeout;
 	#generation = 0;
-	static readonly #maxTrackedEventInodes: number = 50_000;
+	static readonly #maxTrackedEventInodes = 50_000;
 	/** Last inode seen per (event, path), keyed by `${event}\0${path}`. */
 	readonly #targetInodes = new EvictingCache<string, InodeEntry>(FileSystemStateManager.#maxTrackedEventInodes);
 	readonly #paths = new SetMultiMap<InodeNumber, Path>();
@@ -123,6 +123,7 @@ export class FileSystemStateManager {
 		const isFile = nextStats?.isFile() ?? false;
 
 		// Use switch on 4-bit pattern: hasOld(3) | hasNew(2) | wasFile(1) | isFile(0)
+		// This works by encoding the presence of old and new stats and their file types into a 4-bit pattern.
 		switch ((previousStats ? 8 : 0) | (nextStats ? 4 : 0) | (wasFile ? 2 : 0) | (isFile ? 1 : 0)) {
 			// New additions (01xx) - no old, has new
 			case 4: return [{ type: FileSystemEvent.ADD_DIR, stats: nextStats! }];
@@ -149,7 +150,7 @@ export class FileSystemStateManager {
 	 * @param events - The events with their associated stats.
 	 */
 	#updateInodes(targetPath: Path, events: StateEvent[]) {
-		for (const event of events) { this.#updateInode(targetPath, event.type, event.stats) }
+		for (const { type, stats } of events) { this.#updateInode(targetPath, type, stats) }
 	}
 
 	/**

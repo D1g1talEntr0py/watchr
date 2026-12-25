@@ -1,3 +1,8 @@
+/** Inode type */
+type InodeType = typeof InodeType[keyof typeof InodeType];
+type NodeTargetEvent = typeof NodeTargetEvent[keyof typeof NodeTargetEvent];
+type FileSystemEvent = typeof FileSystemEvent[keyof typeof FileSystemEvent];
+
 /** Default rename timeout in milliseconds; zero correlates only completed batches. */
 const renameTimeout = 0;
 
@@ -14,26 +19,11 @@ const fallbackScanInterval = 50;
 const maxConcurrentStats: number = Math.max(256, 16 * Number(process.env.UV_THREADPOOL_SIZE ?? 4));
 
 /** Inode types */
-const InodeType = {
-	DIR: 1,
-	FILE: 2
-} as const;
-
-/** Inode type */
-type InodeType = typeof InodeType[keyof typeof InodeType];
+const InodeType = { DIR: 1, FILE: 2 } as const;
 
 /** Node watcher events */
-const NodeWatcherEvent = {
-	CHANGE: 'change',
-	ERROR: 'error'
-} as const;
-
-const NodeTargetEvent = {
-	CHANGE: 'change',
-	RENAME: 'rename'
-} as const;
-
-type NodeTargetEvent = typeof NodeTargetEvent[keyof typeof NodeTargetEvent];
+const NodeWatcherEvent = { CHANGE: 'change', ERROR: 'error' } as const;
+const NodeTargetEvent = { CHANGE: 'change', RENAME: 'rename' } as const;
 
 const WatcherEvent = {
 	ALL: 'all',
@@ -51,8 +41,6 @@ const FileSystemEvent = {
 	UNLINK: 'unlink',
 	UNLINK_DIR: 'unlinkDir'
 } as const;
-
-type FileSystemEvent = typeof FileSystemEvent[keyof typeof FileSystemEvent];
 
 const DirectoryEvent = {
 	add: FileSystemEvent.ADD_DIR as typeof FileSystemEvent.ADD_DIR,

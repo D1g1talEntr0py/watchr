@@ -148,12 +148,11 @@ export class DirectoryScanner implements Closable {
 	 */
 	async #dispatch(event: NodeTargetEvent, targetPaths: Iterable<Path>) {
 		const paths = Array.from(targetPaths, (targetPath): Path => targetPath);
-		for (let index = 0; index < paths.length && !this.#signal.aborted; index += DirectoryScanner.#maxConcurrentDispatches) {
+
+		for (let index = 0, length = paths.length; index < length && !this.#signal.aborted; index += DirectoryScanner.#maxConcurrentDispatches) {
 			const dispatches: Promise<void>[] = [];
 			for (const targetPath of paths.slice(index, index + DirectoryScanner.#maxConcurrentDispatches)) {
-				try {
-					dispatches.push(Promise.resolve(this.#configuration.onWatcherEvent(event, targetPath)));
-				} catch (error: unknown) {
+				try { dispatches.push(Promise.resolve(this.#configuration.onWatcherEvent(event, targetPath))) } catch (error: unknown) {
 					dispatches.push(Promise.reject(castError(error)));
 				}
 			}

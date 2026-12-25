@@ -119,7 +119,7 @@ describe('Watchr typings', () => {
 		// @ts-expect-error initial event delivery uses emitInitial
 		new Watchr('.', { ignoreInitial: true });
 		// @ts-expect-error encoding is not a watcher option
-		new Watchr('.', { encoding: 'utf8' });
+		new Watchr('.', { encoding: 'utf-8' });
 		// @ts-expect-error missing entries always reject startup
 		new Watchr('.', { throwIfNoEntry: false });
 		// @ts-expect-error event handlers receive one payload

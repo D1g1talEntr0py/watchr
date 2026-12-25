@@ -55,7 +55,7 @@ export const installBenchmarkDependency = async (
 	}
 
 	const packageRequire = createRequire(manifestPath);
-	const packageManifest = JSON.parse(readFileSync(join(installRoot, 'node_modules', name, 'package.json'), 'utf8')) as { version: string };
+	const packageManifest = JSON.parse(readFileSync(join(installRoot, 'node_modules', name, 'package.json'), 'utf-8')) as { version: string };
 	let cleaned = false;
 	const cleanup = () => {
 		if (cleaned) { return }

@@ -1,9 +1,9 @@
 import { resolve } from 'node:path';
-import type { LockResolver } from './lock-resolver';
 import { InodeType, FileSystemEvent, renameTimeout, DirectoryEvent, FileEvent } from './constants';
 import { FileSystemLocker } from './file-system-locker';
 import { FileSystemStateManager } from './file-system-state-manager';
 import type { WatchrStats } from './watchr-stats';
+import type { LockResolver } from './lock-resolver';
 import type { Closable, Event, InodeNumber, LockEvent, Path, TargetEventEmitter } from './@types/index';
 
 type LockConfig = {
@@ -24,6 +24,7 @@ type AnnouncedTarget = {
  * @internal
  */
 export class FileRenameHandler implements Closable {
+	#generation = 0;
 	readonly #emitEvent: TargetEventEmitter;
 	readonly #emitError: (error: unknown) => boolean;
 	readonly #fileLocks: FileSystemLocker;
@@ -36,7 +37,6 @@ export class FileRenameHandler implements Closable {
 	/** Rename destinations already emitted, retained until the counterpart notification arrives or expires. */
 	readonly #announcedTargets: Map<Path, AnnouncedTarget>;
 	static readonly #maxAnnouncedTargets: number = 50000;
-	#generation = 0;
 
 	/**
 	 * Creates an instance of FileRenameHandler.
@@ -154,6 +154,7 @@ export class FileRenameHandler implements Closable {
 			this.#emitEvent(event, targetPath, stats);
 			return;
 		}
+
 		const canonicalChangedPaths = this.#getCanonicalChangedPaths(changedPaths);
 
 		switch (event) {
@@ -172,9 +173,7 @@ export class FileRenameHandler implements Closable {
 	 * @param stats - The stats observed after the change.
 	 */
 	handleChange(targetPath: Path, stats: WatchrStats): void {
-		if (this.#pendingAdds.has(targetPath)) { return }
-
-		this.#emitEvent(FileSystemEvent.CHANGE, targetPath, stats);
+		return this.#pendingAdds.has(targetPath) ? undefined : this.#emitEvent(FileSystemEvent.CHANGE, targetPath, stats);
 	}
 
 	/**
@@ -359,11 +358,7 @@ export class FileRenameHandler implements Closable {
 
 		this.#pendingAdds.set(targetPath, cleanup);
 		this.#lockResolver.add(free, timeout, () => {
-			try {
-				free();
-			} finally {
-				this.#emitError(new Error('Lock resolver capacity exceeded.'));
-			}
+			try { free() } finally { this.#emitError(new Error('Lock resolver capacity exceeded.')) }
 		});
 	}
 
@@ -432,11 +427,7 @@ export class FileRenameHandler implements Closable {
 		}
 
 		this.#lockResolver.add(free, timeout, () => {
-			try {
-				free();
-			} finally {
-				this.#emitError(new Error('Lock resolver capacity exceeded.'));
-			}
+			try { free() } finally { this.#emitError(new Error('Lock resolver capacity exceeded.')) }
 		});
 	}
 

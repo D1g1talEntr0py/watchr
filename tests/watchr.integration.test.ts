@@ -120,7 +120,7 @@ describe('Watchr integration', () => {
 		chmodSync(parent, 0);
 
 		try {
-			writeSync(descriptor, 'updated', 0, 'utf8');
+			writeSync(descriptor, 'updated', 0, 'utf-8');
 			await vi.waitFor(() => expect(errors.length).toBeGreaterThan(0), { timeout: 3000 });
 		} finally {
 			closeSync(descriptor);

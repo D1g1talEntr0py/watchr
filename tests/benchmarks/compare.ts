@@ -84,7 +84,7 @@ let ciBaseline: Report | undefined;
 
 if (values.ci) {
 	if (!existsSync(baselinePath)) { throw new Error('No baseline found; run `pnpm bench:baseline` first') }
-	ciBaseline = JSON.parse(readFileSync(baselinePath, 'utf8')) as Report;
+	ciBaseline = JSON.parse(readFileSync(baselinePath, 'utf-8')) as Report;
 	if (ciBaseline.meta.schemaVersion !== 2 || ciBaseline.meta.quick !== false) {
 		throw new Error('Incompatible baseline methodology; record a fresh baseline with `pnpm bench:baseline`');
 	}
@@ -974,7 +974,7 @@ const report: Report = {
 		cpus: `${cpus().length}x ${cpus()[0]?.model.trim() ?? 'unknown'}`,
 		date: new Date().toISOString(),
 		versions: {
-			watchr: `${(JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as { version: string }).version} (dist)`,
+			watchr: `${(JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf-8')) as { version: string }).version} (dist)`,
 			chokidar: versionOf('chokidar'),
 			'@parcel/watcher': versionOf('@parcel/watcher')
 		},

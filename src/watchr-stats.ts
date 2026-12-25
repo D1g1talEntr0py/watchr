@@ -19,7 +19,7 @@ const TYPE_FLAGS_MASK: number = StatsFlag.FILE | StatsFlag.DIRECTORY | StatsFlag
  * A host-provided global is preferred; otherwise the polyfill is used as a plain module value.
  * @returns The `Temporal` namespace to use for constructing instants.
  */
-function getTemporal(): typeof Temporal {
+function getTemporal() {
 	return (globalThis as { Temporal?: typeof Temporal }).Temporal ?? TemporalPolyfill;
 }
 
@@ -187,10 +187,6 @@ export class WatchrStats {
 	 * @returns True when inode, size, timestamps, and type flags match.
 	 */
 	equals(other: WatchrStats): boolean {
-		return this.#ino === other.#ino
-			&& this.#size === other.#size
-			&& this.#mtimeNs === other.#mtimeNs
-			&& this.#ctimeNs === other.#ctimeNs
-			&& (this.#flags & TYPE_FLAGS_MASK) === (other.#flags & TYPE_FLAGS_MASK);
+		return this.#ino === other.#ino && this.#size === other.#size && this.#mtimeNs === other.#mtimeNs && this.#ctimeNs === other.#ctimeNs && (this.#flags & TYPE_FLAGS_MASK) === (other.#flags & TYPE_FLAGS_MASK);
 	}
 }

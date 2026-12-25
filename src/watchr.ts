@@ -159,12 +159,10 @@ class Watchr implements Closable {
 	 * @param ignore The ignore option or precompiled matcher to use
 	 * @returns True if the target path is ignored, false otherwise
 	 */
-	#isIgnored(targetPath: Path, ignore?: WatchIgnore | IgnoreMatcher): boolean {
+	#isIgnored(targetPath: Path, ignore?: WatchIgnore | IgnoreMatcher) {
 		if (ignore === undefined) { return false }
 
-		try {
-			return typeof ignore === 'function' ? ignore(targetPath) : Watchr.#compileIgnore(ignore)(targetPath);
-		} catch (error: unknown) {
+		try { return typeof ignore === 'function' ? ignore(targetPath) : Watchr.#compileIgnore(ignore)(targetPath) } catch (error: unknown) {
 			this.#error(new Error('ignore callback failed.', { cause: error }));
 			return true;
 		}
@@ -694,7 +692,7 @@ class Watchr implements Closable {
 		return {
 			...(options.persistent === undefined ? {} : { persistent: options.persistent }),
 			recursive: options.recursive,
-			encoding: 'utf8'
+			encoding: 'utf-8'
 		};
 	}
 
@@ -705,25 +703,33 @@ class Watchr implements Closable {
 	 */
 	static #validateWatchArguments(target: Path | Path[], options: WatchrOptions): void {
 		const targets = Array.isArray(target) ? Array.from(target) : [ target ];
+
 		if (targets.length === 0 || targets.some((path) => typeof path !== 'string' || path.trim().length === 0)) {
 			throw new Error('target must be a nonempty string or array of nonempty strings.');
 		}
-		if (options === null || typeof options !== 'object' || Array.isArray(options)) {
-			throw new Error('options must be an object.');
-		}
+
+		if (options === null || typeof options !== 'object' || Array.isArray(options)) { throw new Error('options must be an object.') }
+
 		const optionNames = new Set<string>([ 'persistent', 'recursive', 'ignore', 'emitInitial', 'handlers', 'renameTimeout', 'statTimeout', 'fallbackScanInterval', 'followSymlinks' ] satisfies (keyof WatchrOptions)[]);
+
 		for (const name of Reflect.ownKeys(options)) {
 			if (typeof name !== 'string' || !optionNames.has(name)) { throw new Error(`Unknown option: ${String(name)}.`) }
 		}
+
 		if (options.handlers !== undefined) {
 			if (options.handlers === null || typeof options.handlers !== 'object' || Array.isArray(options.handlers)) { throw new Error('handlers must be an object.') }
+
 			const names = new Set([ 'add', 'addDir', 'change', 'unlink', 'unlinkDir', 'rename', 'renameDir', 'all', 'error', 'close' ]);
+
 			for (const [ name, entry ] of Object.entries(options.handlers)) {
 				if (!names.has(name)) { throw new Error(`Unknown handler: ${name}`) }
+
 				if (entry === undefined || typeof entry === 'function') { continue }
+
 				if (entry === null || typeof entry !== 'object' || typeof entry.handler !== 'function' || (entry.once !== undefined && typeof entry.once !== 'boolean')) { throw new Error(`Invalid handler: ${name}`) }
 			}
 		}
+
 		if (options.emitInitial !== undefined && typeof options.emitInitial !== 'boolean') { throw new Error('emitInitial must be a boolean.') }
 
 		if (options.ignore !== undefined && !Watchr.#isValidIgnoreOption(options.ignore)) {

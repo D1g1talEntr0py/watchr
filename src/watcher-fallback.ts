@@ -31,7 +31,9 @@ export interface WatcherFallback extends Closable {
  * @returns Watcher fallback, or undefined when none is required
  */
 export function createWatcherFallback(configuration: WatcherFallbackConfiguration): WatcherFallback | undefined {
-	if (process.platform === 'darwin') { return new MacOSWatcherFallback(configuration) }
-	if (process.platform === 'win32') { return new WindowsWatcherFallback(configuration) }
-	return undefined;
+	switch (process.platform) {
+		case 'darwin': return new MacOSWatcherFallback(configuration);
+		case 'win32': return new WindowsWatcherFallback(configuration);
+		default: return undefined;
+	}
 }

@@ -93,7 +93,7 @@ void watcher.watchersClose;
 // @ts-expect-error initial delivery uses emitInitial
 new Watchr('.', { ignoreInitial: false });
 // @ts-expect-error encoding is not supported
-new Watchr('.', { encoding: 'utf8' });
+new Watchr('.', { encoding: 'utf-8' });
 // @ts-expect-error throwIfNoEntry is not supported
 new Watchr('.', { throwIfNoEntry: false });
 // @ts-expect-error abortSignal is readonly

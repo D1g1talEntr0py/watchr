@@ -5,6 +5,64 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [6.0.1](https://github.com/D1g1talEntr0py/watchr/compare/v6.0.0...v6.0.1) - 2026-12-25
+
+
+
+
+### Bug Fixes
+* **deps:** update dependencies and resolve seven advisories ([1ce4383](https://github.com/D1g1talEntr0py/watchr/commit/1ce43834b5053416a903d771da67885a94e9c2ec))
+
+### Bug Fixes
+* **test:** clarify description for subtree reconciliation without polling descendants ([7584500](https://github.com/D1g1talEntr0py/watchr/commit/75845004790eeceefd3504b3791151175404b95f))
+
+### Bug Fixes
+* **test:** enhance reconciliation tests for directory removals and rename events ([1c92e2d](https://github.com/D1g1talEntr0py/watchr/commit/1c92e2d992f46c087aa285ebd829462c165d8113))
+
+
+### Performance Improvements
+* **filesystem:** pipeline concurrent directory reads ([788c985](https://github.com/D1g1talEntr0py/watchr/commit/788c985f9485af01a671877b5a4422cfa3e11f4a))
+
+### Performance Improvements
+* **retry-queue:** attach abort listeners only to queued leases ([bcfceb2](https://github.com/D1g1talEntr0py/watchr/commit/bcfceb2acf391e94ec0342cb0b11d25dcc9ff389))
+
+### Performance Improvements
+* **watcher:** skip event-inode history without timed rename matching ([5859208](https://github.com/D1g1talEntr0py/watchr/commit/5859208337bea8feab3b875711e89d9108ed37c8))
+
+
+
+### Documentation
+* **readme:** clarify native watching and dependency bundling ([0b97bc8](https://github.com/D1g1talEntr0py/watchr/commit/0b97bc8b7948ef512cf8d0ac83b4762343efcda1))
+
+
+### Styles
+* normalize formatting and utf-8 encoding names ([8f5ed73](https://github.com/D1g1talEntr0py/watchr/commit/8f5ed7392f4672e57e3de3d5b6b19e07a13bdf65))
+
+
+### Chores
+* **bench:** regenerate baseline for compare schema v2 ([99d6cfc](https://github.com/D1g1talEntr0py/watchr/commit/99d6cfcbff4a7bff9f5d6a07ec45588d09e5f837))
+
+### Chores
+* **ci:** gate releases on a successful ci run ([b2464c4](https://github.com/D1g1talEntr0py/watchr/commit/b2464c40236554cfc4455f2636e2d98978331c9d))
+
+### Chores
+* **bench:** type-check benchmarks against source without a build ([c514f22](https://github.com/D1g1talEntr0py/watchr/commit/c514f22bd1025ce4f5505f20faa29d50e04bb368))
+
+
+### Code Refactoring
+* **watchr:** compile ignore matchers only when configured ([00cca4e](https://github.com/D1g1talEntr0py/watchr/commit/00cca4ef7e1a39f393d5de889cb86e3d30532ea3))
+
+
+### Tests
+* run platform-specific tests only on their native os ([5a2ccb9](https://github.com/D1g1talEntr0py/watchr/commit/5a2ccb9730cb269ff8124dbb46fac5804e0c741d))
+
+### Tests
+* assert native boundary contracts that hold on every platform ([6347e3a](https://github.com/D1g1talEntr0py/watchr/commit/6347e3add6c78074645e6137e9c9f4ea0075ae33))
+
+
+
+
+
 ## [6.0.0](https://github.com/D1g1talEntr0py/watchr/compare/v5.0.0...v6.0.0) - 2026-10-19
 
 
@@ -32,6 +90,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Chores
 * **deps:** update dependencies and pnpm ([75df267](https://github.com/D1g1talEntr0py/watchr/commit/75df267a9d59fced0c457a2ba25945e7666de824))
+
+### Chores
+* **release:** 6.0.0 [skip ci] ([107d923](https://github.com/D1g1talEntr0py/watchr/commit/107d923f5d9ca334f4e3551f1d7c769731c9ebfc))
 
 
 

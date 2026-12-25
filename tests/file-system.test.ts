@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { stat, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, stat, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { setTimeout as setAsyncTimeout } from 'node:timers/promises';
 import type { TimerOptions } from 'node:timers';
 import { FileSystem } from '../src/file-system';
@@ -315,9 +315,135 @@ describe('FileSystem.readDirectory()', () => {
 
 	it('uses native recursion when no ignore predicate is provided', async () => {
 		const root = createTempRoot('watchr-fs-read-');
+		const file = join(root, 'entry.txt');
+		writeFileSync(file, 'x');
 
-		await FileSystem.readDirectory(root);
+		const entries = await FileSystem.readDirectory(root + sep);
 
-		expect(readdir).toHaveBeenCalledWith(root, { recursive: true, withFileTypes: true });
+		expect(readdir).toHaveBeenCalledWith(root + sep, { recursive: true, withFileTypes: true });
+		expect(entries.files).toEqual([ file ]);
+	});
+
+	it('reads discovered directories concurrently within the limit and prunes ignored subtrees', async () => {
+		const root = createTempRoot();
+		const ignored = join(root, 'ignored');
+		mkdirSync(ignored);
+		const files = Array.from({ length: 12 }, (_, index) => {
+			const directory = join(root, `d${index}`, 'nested');
+			mkdirSync(directory, { recursive: true });
+			const file = join(directory, 'entry.txt');
+			writeFileSync(file, 'x');
+			return file;
+		});
+		const actual = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');
+		let active = 0;
+		let peak = 0;
+		await vi.mocked(readdir).withImplementation(async (...args: Parameters<typeof actual.readdir>) => {
+			peak = Math.max(peak, ++active);
+			try { return await actual.readdir(...args) } finally { active-- }
+		}, async () => {
+			const entries = await FileSystem.readDirectory(root + sep, { ignore: (path) => path === ignored });
+			expect(entries.files.sort()).toEqual(files.sort());
+		});
+		expect(peak).toBe(8);
+		expect(vi.mocked(readdir).mock.calls.some(([ path ]) => path === ignored)).toBe(false);
+	});
+
+	it('refills slots past a slow first sibling without reordering stateful ignore calls', async () => {
+		const root = createTempRoot();
+		for (let index = 0; index < 9; index++) { mkdirSync(join(root, `d${index}`)) }
+		const actual = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');
+		const directories = (await actual.readdir(root)).map((name) => join(root, name));
+		const first = directories[0]!;
+		const last = directories.at(-1)!;
+		const firstFile = join(first, 'first.txt');
+		const lastFile = join(last, 'last.txt');
+		writeFileSync(firstFile, 'x');
+		writeFileSync(lastFile, 'x');
+		const lastRead = Promise.withResolvers<void>();
+		const seen: string[] = [];
+
+		await vi.mocked(readdir).withImplementation(async (...args: Parameters<typeof actual.readdir>) => {
+			if (args[0] === first) { await lastRead.promise }
+			const entries = await actual.readdir(...args);
+			if (args[0] === last) { lastRead.resolve() }
+			return entries;
+		}, async () => {
+			const entries = await FileSystem.readDirectory(root, {
+				ignore: (path) => path.endsWith('.txt') && seen.push(path) === 1
+			});
+			expect(seen).toEqual([ firstFile, lastFile ]);
+			expect(entries.directories).toEqual(directories);
+			expect(entries.files).toEqual([ lastFile ]);
+		});
+	});
+
+	it('does not start a child read if its ignore check cancels traversal', async () => {
+		const root = createTempRoot();
+		mkdirSync(join(root, 'child'));
+		const controller = new AbortController();
+		const entries = await FileSystem.readDirectory(root, {
+			signal: controller.signal,
+			ignore: () => {
+				controller.abort();
+				return false;
+			}
+		});
+
+		expect(readdir).toHaveBeenCalledTimes(1);
+		expect(entries.directories).toEqual([]);
+	});
+
+	it('reads eligible descendants past a slow sibling during unfiltered manual traversal', async () => {
+		const root = createTempRoot();
+		const slow = join(root, 'slow');
+		const deepest = join(root, 'fast', 'a', 'b', 'c');
+		mkdirSync(slow);
+		mkdirSync(deepest, { recursive: true });
+		writeFileSync(join(slow, 'slow.txt'), 'x');
+		writeFileSync(join(deepest, 'deep.txt'), 'x');
+		const actual = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');
+		const gate = Promise.withResolvers<void>();
+
+		await vi.mocked(readdir).withImplementation(async (...args: Parameters<typeof actual.readdir>) => {
+			if (args[1].recursive) { throw nodeError('ERR_INVALID_ARG_VALUE') }
+			if (args[0] === slow) { await gate.promise }
+			return actual.readdir(...args);
+		}, async () => {
+			const pending = FileSystem.readDirectory(root);
+			try {
+				await vi.waitFor(() => expect(readdir).toHaveBeenCalledWith(deepest, { withFileTypes: true }));
+			} finally {
+				gate.resolve();
+			}
+			const entries = await pending;
+			expect(entries.files.sort()).toEqual([ join(slow, 'slow.txt'), join(deepest, 'deep.txt') ].sort());
+		});
+	});
+
+	it('starts a filtered child read and propagates its failure before a slower sibling finishes', async () => {
+		const root = createTempRoot();
+		mkdirSync(join(root, 'a'));
+		mkdirSync(join(root, 'b'));
+		const actual = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');
+		const directories = (await actual.readdir(root)).map((name) => join(root, name));
+		const failing = join(directories[0]!, 'nested');
+		const slow = directories[1]!;
+		mkdirSync(failing);
+		const gate = Promise.withResolvers<void>();
+		const failure = nodeError('EIO');
+
+		await vi.mocked(readdir).withImplementation(async (...args: Parameters<typeof actual.readdir>) => {
+			if (args[0] === failing) { throw failure }
+			const entries = await actual.readdir(...args);
+			if (args[0] === slow) { await gate.promise }
+			return entries;
+		}, async () => {
+			try {
+				await expect(FileSystem.readDirectory(root, { ignore: () => false })).rejects.toBe(failure);
+			} finally {
+				gate.resolve();
+			}
+		});
 	});
 });

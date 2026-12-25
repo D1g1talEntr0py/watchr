@@ -1,6 +1,6 @@
-import { lstatSync, statSync, stat } from 'node:fs';
+import { lstatSync, statSync, stat, type Dirent } from 'node:fs';
 import { lstat, readdir, realpath } from 'node:fs/promises';
-import { join, normalize, sep } from 'node:path';
+import { isAbsolute, join, normalize, sep } from 'node:path';
 import { raceWithAbort } from './utils';
 import { RetryQueue } from './retry-queue';
 import { FileSystemEntries } from './file-system-entries';
@@ -11,6 +11,20 @@ const maxConcurrentDirectoryReads = 8;
 const STAT_MISSING = Symbol('missing-stat');
 const retryErrorCodes: Set<NodeErrorCode> = new Set([ 'EMFILE', 'ENFILE', 'EAGAIN', 'EBUSY', 'EACCESS', 'EACCES', 'EACCS', 'EPERM' ]);
 const recursiveReadUnsupportedErrorCodes = new Set([ 'ERR_INVALID_ARG_VALUE', 'ERR_INVALID_OPT_VALUE' ]);
+
+/** Unfiltered reads can replace directory entries with already queued children. */
+type PendingDirectory = { readonly directoryPath: string; entries?: (Dirent | PendingDirectory)[] | undefined };
+
+/**
+ * Appends a single readdir name without re-normalizing the entire absolute path for every entry.
+ * @param parentPath - The normalized directory path.
+ * @param name - The entry's basename.
+ */
+const entryPath = (parentPath: string, name: string): string => {
+	if (!isAbsolute(parentPath)) { return join(parentPath, name) }
+
+	return parentPath.endsWith(sep) ? parentPath + name : parentPath + sep + name;
+};
 
 /**
  * Checks if the error is a Node.js error.
@@ -93,37 +107,90 @@ export class FileSystem {
 			}
 		};
 
+		/**
+		 * Refills read slots independently of the breadth-first pass that applies ignore rules, entries and symlink checks.
+		 * @param startPath - The directory to traverse.
+		 */
 		const readWithManualTraversal = async (startPath: string) => {
-			const pendingDirectories = [ startPath ];
+			const readQueue: PendingDirectory[] = [];
+			let readOffset = 0;
+			let activeReads = 0;
+			let failure: { error: unknown } | undefined;
+			let waiting: { directory: PendingDirectory; resolve: () => void } | undefined;
 
-			const readNextDirectory = async () => {
-				while (!signal?.aborted) {
-					const currentPath = pendingDirectories.shift();
+			const enqueue = (directoryPath: string): PendingDirectory => {
+				const directory = { directoryPath };
 
-					if (currentPath === undefined || signal?.aborted) { return }
+				if (activeReads < maxConcurrentDirectoryReads) {
+					void read(directory);
+				} else {
+					readQueue.push(directory);
+				}
 
-					const subPathPrefix = `${currentPath}${currentPath === sep ? '' : sep}`;
-					const entries = await readdir(currentPath, { withFileTypes: true });
+				return directory;
+			};
 
-					for (const directoryEntry of entries) {
-						if (signal?.aborted) { return }
+			const read = async (directory: PendingDirectory) => {
+				if (failure !== undefined || signal?.aborted) { return }
+				activeReads++;
 
-						const subPath = normalize(`${subPathPrefix}${directoryEntry.name}`);
-						if (shouldIgnore(subPath)) { continue }
+				try {
+					const entries = await readdir(directory.directoryPath, { withFileTypes: true });
+					if (failure !== undefined || signal?.aborted) { return }
 
-						if (directoryEntry.isDirectory()) {
-							fileSystemEntries.addDirectory(subPath);
-							if (recursive) { pendingDirectories.push(subPath) }
-						} else if (directoryEntry.isFile()) {
-							fileSystemEntries.addFile(subPath);
-						} else if (followSymlinks && directoryEntry.isSymbolicLink() && await addSymlink(subPath) && await shouldTraverseSymlink(subPath)) {
-							pendingDirectories.push(subPath);
-						}
+					// A stateful predicate must see earlier siblings first. Without one, descend immediately.
+					directory.entries = ignore === undefined && recursive ? entries.map((entry) => entry.isDirectory() ? enqueue(entryPath(directory.directoryPath, entry.name)) : entry) : entries;
+				} catch (error: unknown) {
+					failure ??= { error };
+				} finally {
+					activeReads--;
+					if (readOffset < readQueue.length) { void read(readQueue[readOffset++]!) }
+					if (waiting && (directory === waiting.directory || failure !== undefined || signal?.aborted)) {
+						waiting.resolve();
+						waiting = undefined;
 					}
 				}
 			};
 
-			await Promise.all(Array.from({ length: maxConcurrentDirectoryReads }, readNextDirectory));
+			const applyQueue = [ enqueue(startPath) ];
+			try {
+				for (const directory of applyQueue) {
+					if (directory.entries === undefined && failure === undefined && !signal?.aborted) {
+						await new Promise<void>((resolve) => { waiting = { directory, resolve } });
+					}
+
+					if (failure !== undefined || signal?.aborted) { break }
+
+					const entries = directory.entries!;
+					directory.entries = undefined;
+					for (const entry of entries) {
+						if (failure !== undefined || signal?.aborted) { break }
+
+						if ('directoryPath' in entry) {
+							fileSystemEntries.addDirectory(entry.directoryPath);
+							applyQueue.push(entry);
+							continue;
+						}
+
+						const subPath = entryPath(directory.directoryPath, entry.name);
+						if (shouldIgnore(subPath)) { continue }
+
+						if (entry.isDirectory()) {
+							fileSystemEntries.addDirectory(subPath);
+							if (recursive) { applyQueue.push(enqueue(subPath)) }
+						} else if (entry.isFile()) {
+							fileSystemEntries.addFile(subPath);
+						} else if (followSymlinks && entry.isSymbolicLink() && await addSymlink(subPath) && await shouldTraverseSymlink(subPath)) {
+							applyQueue.push(enqueue(subPath));
+						}
+					}
+				}
+			} catch (error: unknown) {
+				// A throwing predicate must also stop in-flight reads from admitting queued work.
+				failure ??= { error };
+			}
+
+			if (failure !== undefined) { throw failure.error }
 		};
 
 		const readWithNativeRecursion = async () => {
@@ -135,7 +202,7 @@ export class FileSystem {
 				for (const entry of await readdir(rootPath, { recursive, withFileTypes: true })) {
 					if (signal?.aborted) { break }
 
-					const subPath = normalize(join(typeof entry.parentPath === 'string' ? entry.parentPath : rootPath, entry.name));
+					const subPath = entryPath(typeof entry.parentPath === 'string' ? entry.parentPath : rootPath, entry.name);
 
 					if (shouldIgnore(subPath)) { continue }
 
@@ -151,6 +218,7 @@ export class FileSystem {
 				// Native recursion does not descend into symlinked directories; traverse those subtrees manually.
 				for (const symlinkedDirectory of symlinkedDirectories) {
 					if (signal?.aborted) { break }
+
 					if (await shouldTraverseSymlink(symlinkedDirectory)) { await readWithManualTraversal(symlinkedDirectory) }
 				}
 
@@ -158,9 +226,7 @@ export class FileSystem {
 			} catch (error: unknown) {
 				const errorCode = isNodeError(error) && typeof error.code === 'string' ? error.code : undefined;
 
-				if (errorCode === undefined || !recursiveReadUnsupportedErrorCodes.has(errorCode)) {
-					throw error;
-				}
+				if (errorCode === undefined || !recursiveReadUnsupportedErrorCodes.has(errorCode)) { throw error }
 
 				return false;
 			}
@@ -201,9 +267,7 @@ export class FileSystem {
 
 		const timeoutSignal = timeout === undefined ? undefined : AbortSignal.timeout(timeout);
 
-		if (timeoutSignal !== undefined) {
-			signal = signal === undefined ? timeoutSignal : AbortSignal.any([ signal, timeoutSignal ]);
-		}
+		if (timeoutSignal !== undefined) { signal = signal === undefined ? timeoutSignal : AbortSignal.any([ signal, timeoutSignal ]) }
 
 		const result = await FileSystem.#getStatsWithRetries(targetPath, signal);
 
@@ -232,43 +296,12 @@ export class FileSystem {
 	 * @returns Stats, the missing sentinel, or undefined when cancellation wins.
 	 */
 	static async #getStatsWithRetries(targetPath: string, signal?: AbortSignal): Promise<Stats | typeof STAT_MISSING | undefined> {
-		let retries = 0;
-
-		const handleRejection = async (error: unknown): Promise<Stats | typeof STAT_MISSING | undefined> => {
-			if (!isNodeError(error) || !retryErrorCodes.has(error.code)) { throw error }
-
-			if (retries >= FileSystem.#maxStatRetries) { throw error }
-
-			// The caller already gave up once the signal aborted; further retries are discarded work.
-			if (signal?.aborted) { return }
-
-			retries++;
-
+		for (let retries = 0; ; retries++) {
+			// Release the lease before backoff, then compete for a fresh slot on retry.
 			try {
-				await setAsyncTimeout(~~(Math.random() * 100), undefined, { signal });
-			} catch (sleepError: unknown) {
+				using _queueLease = await FileSystem.#retryQueue.schedule(signal);
+
 				if (signal?.aborted) { return }
-
-				throw sleepError;
-			}
-
-			if (signal?.aborted) { return }
-
-			return attemptStat(targetPath, signal);
-		};
-
-		/**
-		 * Performs a single stat attempt through the retry queue.
-		 * @param targetPath - The path to the file or directory.
-		 * @param requestSignal - Signal used for this individual retry attempt.
-		 * @returns A promise that resolves to the stats or undefined if not found.
-		 */
-		const attemptStat = async (targetPath: string, requestSignal: AbortSignal | undefined = signal): Promise<Stats | typeof STAT_MISSING | undefined> => {
-			// Each attempt takes its own queue slot so retries stay throttled under descriptor pressure.
-			try {
-				using _queueLease = await FileSystem.#retryQueue.schedule(requestSignal);
-
-				if (requestSignal?.aborted) { return }
 
 				const result = await raceWithAbort(new Promise<Stats | typeof STAT_MISSING>((resolve, reject) => {
 					stat(targetPath, { bigint: true }, (error, stats) => {
@@ -276,36 +309,28 @@ export class FileSystem {
 
 						if (error !== null) { reject(error) } else { resolve(stats) }
 					});
-				}), requestSignal);
+				}), signal);
 
-				return requestSignal?.aborted ? undefined : result;
+				return signal?.aborted ? undefined : result;
 			} catch (error: unknown) {
-				return handleRejection(error);
+				if (signal?.aborted) { return }
+				if (!isNodeError(error) || !retryErrorCodes.has(error.code) || retries >= FileSystem.#maxStatRetries) { throw error }
 			}
-		};
 
-		try { return await attemptStat(targetPath) } catch (error: unknown) {
-			if (signal?.aborted) { return }
-
-			throw error;
+			try { await setAsyncTimeout(~~(Math.random() * 100), undefined, { signal }) } catch (error: unknown) {
+				if (signal?.aborted) { return }
+				throw error;
+			}
 		}
 	}
 
 	/**
-	 * Checks if a path is a subpath of another path.
+	 * Checks normalized paths from directory traversal, realpath or watch notification resolution.
 	 * @param targetPath - The target path to check against.
 	 * @param subPath - The subpath to check.
 	 * @returns True if the subPath is a subpath of the targetPath, false otherwise.
 	 */
 	static isSubPath(targetPath: string, subPath: string): boolean {
-		// Normalize paths to handle edge cases
-		targetPath = normalize(targetPath);
-		subPath = normalize(subPath);
-
-		// Ensure target path ends with separator for proper comparison
-		const normalizedTargetPath = targetPath.endsWith(sep) ? targetPath : targetPath + sep;
-
-		// Check if subPath starts with the normalized target path
-		return subPath.startsWith(normalizedTargetPath) && subPath.length > normalizedTargetPath.length;
+		return subPath.length > targetPath.length && subPath.startsWith(targetPath) && (targetPath.endsWith(sep) || subPath[targetPath.length] === sep);
 	}
 }

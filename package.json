@@ -22,7 +22,7 @@
     "node": ">=24.11.1",
     "pnpm": ">=12"
   },
-  "packageManager": "pnpm@12.14.0",
+  "packageManager": "pnpm@12.30.1",
   "publishConfig": {
     "registry": "https://registry.npmjs.org",
     "access": "public"
@@ -61,20 +61,20 @@
     "bench:ci": "pnpm build && node --expose-gc tests/benchmarks/compare.ts --ci"
   },
   "dependencies": {
-    "evicting-cache": "^3.0.7",
-    "temporal-polyfill-lite": "^0.4.3"
+    "evicting-cache": "^4.0.0",
+    "temporal-polyfill-lite": "^1.0.3"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "@types/node": "^26.6.5",
-    "@typescript/native": "npm:typescript@^7.0.2",
-    "@vitest/coverage-v8": "^5.0.5",
+    "@types/node": "^26.6.12",
+    "@vitest/coverage-v8": "^5.1.2",
     "esbuild": "^0.28.2",
-    "eslint": "^10.13.0",
-    "eslint-plugin-jsdoc": "^65.3.12",
-    "typescript": "npm:@typescript/typescript6@^6.0.2",
-    "typescript-eslint": "^8.71.2",
-    "vitest": "^5.0.5"
+    "eslint": "^10.17.0",
+    "eslint-plugin-jsdoc": "^65.9.3",
+    "typescript": "^7.1.2",
+    "typescript-eslint": "^8.77.0",
+    "typescript6": "npm:@typescript/typescript6@^6.0.2",
+    "vitest": "^5.1.2"
   },
   "keywords": [
     "fs",

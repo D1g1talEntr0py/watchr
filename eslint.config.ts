@@ -1,9 +1,10 @@
+import './scripts/eslint-typescript6.ts';
 import eslint from '@eslint/js';
 import jsdoc from 'eslint-plugin-jsdoc';
 import tslint from 'typescript-eslint';
 import { defineConfig } from 'eslint/config';
 
-export default defineConfig({ ignores: [ 'node_modules/**', 'dist/**', '*.config.ts', 'scripts/**', 'src/@types', 'tests/coverage/**', 'tests/dist-smoke/**' ] }, {
+export default defineConfig({ ignores: [ 'node_modules/**', 'dist/**', '*.config.ts', 'src/@types', 'tests/coverage/**', 'tests/dist-smoke/**' ] }, {
 	extends: [
 		eslint.configs.recommended,
 		jsdoc.configs['flat/recommended-typescript'],
@@ -79,4 +80,7 @@ export default defineConfig({ ignores: [ 'node_modules/**', 'dist/**', '*.config
 		'@typescript-eslint/no-floating-promises': 'off',
 		'@typescript-eslint/require-await': 'off'
 	}
+}, {
+	...tslint.configs.disableTypeChecked,
+	files: ['scripts/**/*.ts']
 });

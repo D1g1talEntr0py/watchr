@@ -72,8 +72,8 @@ Build system:
 - `package.json`: `"files"` ships only `dist/**/*.js`, `dist/**/*.js.map`, `dist/**/*.d.ts` + README/CHANGELOG/LICENSE; `"sideEffects": false`.
 
 TypeScript toolchain (two compilers, deliberately):
-- `typescript` → `@typescript/typescript6` (TS 6, JS). Used by `esbuild.config.ts` declaration emit (`import ts from 'typescript'`), by typescript-eslint, and by vitest's `typecheck` of `tests/**/*.test-d.ts`.
-- `@typescript/native` → TS 7 (Go). `node_modules/.bin/tsc` is the shim for this package, so `pnpm type-check`, `type-check:tests`, `type-check:dist`, `build:watch`, and `npx tsc` all run TS 7.
+- `typescript` (TS 7.1, native) provides `tsc` and the build's `typescript/sync` and `typescript/ast` APIs. `esbuild.config.ts` emits declarations in memory with `noEmitOnError`, adds `.js` to extensionless relative specifiers and includes the Temporal lib reference where needed.
+- `typescript6` aliases `@typescript/typescript6` for compatibility. The build does not use it.
 - [tsconfig.json](../tsconfig.json) enables `isolatedDeclarations` and uses compiler defaults for target, module and strictness; [tsconfig.tooling.json](../tsconfig.tooling.json) covers the config/bench scripts (`skipLibCheck` because vitest/vite d.ts fail under TS 6 lib check).
 
 Commands:

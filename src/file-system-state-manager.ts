@@ -48,7 +48,7 @@ export class FileSystemStateManager {
 	getInodeNumber(targetPath: Path, event: FileSystemEvent, type?: InodeType): InodeNumber | undefined {
 		const entry = this.#targetInodes.peek(FileSystemStateManager.#inodeKey(event, targetPath));
 
-		return entry === null || (type !== undefined && entry.inodeType !== type) ? undefined : entry.inodeNumber;
+		return entry === undefined || (type !== undefined && entry.inodeType !== type) ? undefined : entry.inodeNumber;
 	}
 
 	/**

@@ -3,9 +3,10 @@
 	"compilerOptions": {
 		"noEmit": true,
 		"isolatedDeclarations": false,
+		"allowImportingTsExtensions": true,
 		"skipLibCheck": true,
 		"rootDir": ".."
 	},
-	"include": [ "./**/*.ts" ],
-	"exclude": [ "./benchmarks", "./coverage", "./dist-smoke" ]
+	"include": [ "./**/*.ts", "../*.config.ts", "../build/**/*.ts" ],
+	"exclude": [ "./coverage", "./dist-smoke" ]
 }

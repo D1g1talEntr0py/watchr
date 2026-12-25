@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { getEventListeners } from 'node:events';
 import { RetryQueue } from '../src/retry-queue';
 import type { Closable } from '../src/@types/index';
 
@@ -56,8 +57,9 @@ describe('RetryQueue', () => {
 	it('holds excess tasks until a lease is released, in admission order', async () => {
 		using first = await acquire();
 		using second = await acquire();
+		const controller = new AbortController();
 		const admitted: string[] = [];
-		const third = acquire().then(() => { admitted.push('third') });
+		const third = acquire(controller.signal).then(() => { admitted.push('third') });
 		const fourth = acquire().then(() => { admitted.push('fourth') });
 
 		await vi.advanceTimersByTimeAsync(100);
@@ -66,6 +68,7 @@ describe('RetryQueue', () => {
 
 		first.close();
 		await third;
+		expect(getEventListeners(controller.signal, 'abort')).toHaveLength(0);
 		expect(admitted).toEqual([ 'third' ]);
 		expect(vi.getTimerCount()).toBe(1);
 
@@ -79,13 +82,12 @@ describe('RetryQueue', () => {
 		using first = await acquire();
 		await acquire();
 		const controller = new AbortController();
-		const removeListener = vi.spyOn(controller.signal, 'removeEventListener');
 		const pending = queue.schedule(controller.signal);
 		const rejection = expect(pending).rejects.toMatchObject({ name: 'AbortError' });
 
 		controller.abort();
 		await rejection;
-		expect(removeListener).toHaveBeenCalledWith('abort', expect.any(Function));
+		expect(getEventListeners(controller.signal, 'abort')).toHaveLength(0);
 		expect(vi.getTimerCount()).toBe(0);
 
 		first.close();
@@ -111,10 +113,10 @@ describe('RetryQueue', () => {
 
 	it('retains an admitted lease after its signal aborts', async () => {
 		const controller = new AbortController();
-		const removeListener = vi.spyOn(controller.signal, 'removeEventListener');
+		const addListener = vi.spyOn(controller.signal, 'addEventListener');
 		using first = await acquire(controller.signal);
 		await acquire();
-		expect(removeListener).toHaveBeenCalledWith('abort', expect.any(Function));
+		expect(addListener).not.toHaveBeenCalled();
 
 		controller.abort();
 		const admitted = vi.fn();

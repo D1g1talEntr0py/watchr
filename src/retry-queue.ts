@@ -28,25 +28,10 @@ export class RetryQueue {
 				return;
 			}
 
-			let settled = false;
-			const onAbort = () => {
-				if (settled) { return }
-
-				settled = true;
-				this.#pendingQueue.delete(resolver);
-				signal?.removeEventListener('abort', onAbort);
-
-				if (!this.#pendingQueue.size) { this.#reset() }
-
-				reject(new DOMException('The operation was aborted', 'AbortError'));
-			};
-
-			/** Resolves the task with the given value. */
+			let onAbort: (() => void) | undefined;
 			const resolver = (): void => {
-				if (settled) { return }
+				if (onAbort) { signal?.removeEventListener('abort', onAbort) }
 
-				settled = true;
-				signal?.removeEventListener('abort', onAbort);
 				const release = (): void => {
 					this.#activeQueue.delete(resolver);
 
@@ -56,27 +41,30 @@ export class RetryQueue {
 				resolve({ close: release, [Symbol.dispose]: release });
 			};
 
-			signal?.addEventListener('abort', onAbort, { once: true });
+			if (this.#activeQueue.size < maxConcurrentStats) {
+				this.#activeQueue.add(resolver);
+				resolver();
 
-			this.#add(resolver);
+				return;
+			}
+
+			this.#pendingQueue.add(resolver);
+
+			if (signal) {
+				onAbort = () => {
+					if (!this.#pendingQueue.delete(resolver)) { return }
+
+					if (!this.#pendingQueue.size) { this.#reset() }
+
+					reject(new DOMException('The operation was aborted', 'AbortError'));
+				};
+
+				signal.addEventListener('abort', onAbort, { once: true });
+			}
+
+			// Releases drain the queue synchronously; the interval is only a safety net.
+			this.#intervalId ??= setInterval(this.#processQueue.bind(this), RetryQueue.#interval);
 		});
-	}
-
-	/**
-	 * Adds a resolver: admitted immediately while below the concurrency limit, otherwise queued until a lease is released.
-	 * @param fn - The resolver function to add.
-	 */
-	#add(fn: Resolver) {
-		if (this.#activeQueue.size < maxConcurrentStats) {
-			this.#activeQueue.add(fn);
-			fn();
-
-			return;
-		}
-
-		this.#pendingQueue.add(fn);
-		// Releases drain the queue synchronously; the interval is only a safety net.
-		this.#intervalId ??= setInterval(this.#processQueue.bind(this), RetryQueue.#interval);
 	}
 
 	/**
@@ -93,6 +81,7 @@ export class RetryQueue {
 
 			this.#pendingQueue.delete(resolver);
 			this.#activeQueue.add(resolver);
+
 			resolver();
 		}
 

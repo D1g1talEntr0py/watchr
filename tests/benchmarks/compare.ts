@@ -1,4 +1,3 @@
-/// <reference types="node" />
 // End-to-end comparison: watchr (dist) vs chokidar vs @parcel/watcher, with raw `fs.watch` as reference.
 // Usage: pnpm bench:compare [--runs 3] [--ops 100] [--burst-ops 500] [--rename-timeout 0] [--mitata] [--output report.json]
 //
@@ -11,7 +10,7 @@ import { arch, cpus, platform, release, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { parseArgs, styleText } from 'node:util';
-import { Watchr } from '../../dist/watchr.js';
+import { Watchr } from '@d1g1tal/watchr';
 import { buildFlat, buildNested, median, percentile, requireGc, settleHeap, trackedPathCount } from './helpers.ts';
 import { installBenchmarkDependency, type BenchmarkDependencyName, type InstalledBenchmarkDependency } from './utils/benchmark-dependencies.ts';
 import { deliveryCounts, measureLifecycle, nonnegativeNumber, positiveInteger } from './utils/compare-metrics.ts';

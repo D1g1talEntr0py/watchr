@@ -5,7 +5,8 @@
 		"isolatedDeclarations": false,
 		"allowImportingTsExtensions": true,
 		"skipLibCheck": true,
-		"rootDir": ".."
+		"rootDir": "..",
+		"paths": { "@d1g1tal/watchr": [ "../src/watchr.ts" ], "temporal-polyfill-lite": [ "../src/@types/temporal-polyfill-lite.d.ts" ] }
 	},
 	"include": [ "./**/*.ts", "../*.config.ts", "../build/**/*.ts" ],
 	"exclude": [ "./coverage", "./dist-smoke" ]

@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { Watchr } from '../../dist/watchr.js';
+import { Watchr } from '@d1g1tal/watchr';
 import { buildFlat, buildNested, median, requireGc, settleHeap, trackedPathCount } from './helpers.ts';
 
 type Scenario = { name: string, build: (root: string) => number };

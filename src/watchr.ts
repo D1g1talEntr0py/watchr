@@ -175,18 +175,14 @@ class Watchr implements Closable {
 	 * @param ignore The ignore option to compile.
 	 * @returns The predicate, or `undefined` when nothing is ignored.
 	 */
-	static #compileIgnore(ignore: WatchIgnore): IgnoreMatcher;
-	static #compileIgnore(ignore: WatchIgnore | undefined): IgnoreMatcher | undefined;
-	static #compileIgnore(ignore: WatchIgnore | undefined) {
-		if (ignore === undefined) { return undefined }
-
+	static #compileIgnore(ignore: WatchIgnore): IgnoreMatcher {
 		if (isNativeIgnoreEntry(ignore)) { return Watchr.#compileIgnoreEntry(ignore) }
 
 		const matchers = ignore.map((entry) => Watchr.#compileIgnoreEntry(entry));
 
 		if (matchers.length === 1) { return matchers[0]! }
 
-		return (targetPath: Path): boolean => {
+		return (targetPath: Path) => {
 			for (const matcher of matchers) {
 				if (matcher(targetPath)) { return true }
 			}
@@ -757,8 +753,6 @@ class Watchr implements Closable {
 	 * @returns Normalized watch options
 	 */
 	static #normalizeWatchOptions(options: WatchrOptions): NormalizedWatchrOptions {
-		const ignoreMatcher = Watchr.#compileIgnore(options.ignore);
-
 		return {
 			...options,
 			emitInitial: options.emitInitial ?? false,
@@ -767,7 +761,7 @@ class Watchr implements Closable {
 			statTimeout: options.statTimeout ?? statTimeout,
 			fallbackScanInterval: options.fallbackScanInterval ?? fallbackScanInterval,
 			followSymlinks: options.followSymlinks ?? true,
-			...(ignoreMatcher === undefined ? {} : { ignoreMatcher })
+			...(options.ignore === undefined ? {} : { ignoreMatcher: Watchr.#compileIgnore(options.ignore) })
 		};
 	}
 

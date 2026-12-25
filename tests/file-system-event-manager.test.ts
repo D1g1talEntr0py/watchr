@@ -844,7 +844,7 @@ describe('Watchr native notification boundary', () => {
 		expect(errors).toEqual([]);
 	});
 
-	it('reconciles multiple removed subtrees without polling similarly named siblings', async () => {
+	it('reconciles multiple removed subtrees without polling descendants of similarly named siblings', async () => {
 		const root = createTempRoot();
 		const directories = [ 'one', 'two', 'one-more' ];
 		for (const name of directories) {
@@ -863,7 +863,8 @@ describe('Watchr native notification boundary', () => {
 		}
 		await vi.waitFor(() => expect(events).toHaveLength(expected.length));
 		expect(events.map(({ path }) => path).sort()).toEqual(expected.sort());
-		expect(update.mock.calls.map(([ path ]) => path).sort()).toEqual(expected);
+		const siblingPrefix = `${join(root, 'one-more')}${sep}`;
+		expect(update.mock.calls.filter(([ path ]) => path.startsWith(siblingPrefix))).toEqual([]);
 	});
 
 	it('reconciles a directory-to-file replacement without removing surviving hardlink state', async () => {

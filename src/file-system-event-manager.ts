@@ -94,9 +94,10 @@ export class FileSystemEventManager implements Closable {
 		this.#abortController = new AbortController();
 		this.#watchrAbortSignal = watchr.abortSignal;
 		this.#abortSignal = AbortSignal.any([ this.#watchrAbortSignal, this.#abortController.signal ]);
-		this.#initialStatOptions = { signal: this.#abortSignal, followSymlinks: this.#options.followSymlinks, sync: true };
+		const stateOptions = { followSymlinks: this.#options.followSymlinks, trackEventInodes: this.#options.renameTimeout > 0 };
+		this.#initialStatOptions = { ...stateOptions, signal: this.#abortSignal, sync: true };
 		this.#initialSymlinkStatOptions = { ...this.#initialStatOptions, isSymbolicLink: true };
-		this.#liveStatOptions = { timeout: this.#options.statTimeout, followSymlinks: this.#options.followSymlinks };
+		this.#liveStatOptions = { ...stateOptions, timeout: this.#options.statTimeout };
 		this.#directoryScanner = new DirectoryScanner({
 			folderPath: this.#folderPath,
 			interval: this.#options.fallbackScanInterval,
@@ -152,7 +153,7 @@ export class FileSystemEventManager implements Closable {
 			// Already polled
 			if (this.#fileSystemPoller.stats.has(this.#filePath)) { return this }
 
-			await this.#scanInitialPaths([ this.#filePath ], true);
+			await this.#scanInitialPaths([ this.#filePath ]);
 		} else {
 			// Multiple initial paths; `readDirectory` applies the ignore matcher, so only the root itself is re-checked.
 			const { directories, files, symlinks } = await FileSystem.readDirectory(this.#folderPath, this.#directoryReadOptions());
@@ -160,11 +161,7 @@ export class FileSystemEventManager implements Closable {
 
 			this.#initialSymlinks = symlinks.size === 0 ? undefined : symlinks;
 
-			try {
-				await this.#scanInitialPaths([ ...rootPaths, ...directories, ...files ], true);
-			} finally {
-				this.#initialSymlinks = undefined;
-			}
+			try { await this.#scanInitialPaths(rootPaths, directories, files) } finally { this.#initialSymlinks = undefined }
 		}
 
 		this.#watcherFallback?.start();
@@ -198,37 +195,41 @@ export class FileSystemEventManager implements Closable {
 	 * Polls the initial paths sequentially with blocking stats, yielding to the event loop every few milliseconds.
 	 * A failing child is reported and skipped; an unavailable original root fails startup. The loop stops once
 	 * the watcher aborts, and fallback inventories remain live scans.
-	 * @param targetPaths The paths discovered for the initial scan
-	 * @param isInitial Whether these paths belong to an attachment inventory scan
+	 * @param pathGroups Ordered inventory groups sharing one yield budget without copying their entries
 	 */
-	async #scanInitialPaths(targetPaths: Path[], isInitial: boolean): Promise<void> {
+	async #scanInitialPaths(...pathGroups: Path[][]): Promise<void> {
 		const signal = this.#abortSignal;
 		let sliceStart = performance.now();
 
-		for (const targetPath of targetPaths) {
-			if (signal.aborted) { return }
-
-			if (performance.now() - sliceStart >= FileSystemEventManager.#initialScanSliceMs) {
-				await new Promise(setImmediate);
+		for (const paths of pathGroups) {
+			for (const targetPath of paths) {
 				if (signal.aborted) { return }
-				sliceStart = performance.now();
-			}
 
-			// Already polled
-			if (this.#fileSystemPoller.stats.has(targetPath)) { continue }
+				if (performance.now() - sliceStart >= FileSystemEventManager.#initialScanSliceMs) {
+					await new Promise(setImmediate);
 
-			const requiredRoot = this.#initial && targetPath === (this.#filePath ?? this.#folderPath);
-			try {
-				await this.#onWatcherEvent(NodeTargetEvent.CHANGE, targetPath, isInitial);
-				if (signal.aborted) { return }
-				if (requiredRoot && !this.#fileSystemPoller.stats.has(targetPath)) {
-					throw new Error('Configured root is unavailable during initial scan', { cause: { targetPath } });
+					if (signal.aborted) { return }
+
+					sliceStart = performance.now();
 				}
-			} catch (error: unknown) {
-				if (signal.aborted) { return }
-				if (requiredRoot) { throw error }
 
-				this.#hooks.reportError(new Error('Initial scan skipped path.', { cause: error }));
+				if (this.#fileSystemPoller.stats.has(targetPath)) { continue }
+
+				const requiredRoot = this.#initial && targetPath === (this.#filePath ?? this.#folderPath);
+				try {
+					await this.#onWatcherEvent(NodeTargetEvent.CHANGE, targetPath, true);
+					if (signal.aborted) { return }
+
+					if (requiredRoot && !this.#fileSystemPoller.stats.has(targetPath)) {
+						throw new Error('Configured root is unavailable during initial scan', { cause: { targetPath } });
+					}
+				} catch (error: unknown) {
+					if (signal.aborted) { return }
+
+					if (requiredRoot) { throw error }
+
+					this.#hooks.reportError(new Error('Initial scan skipped path.', { cause: error }));
+				}
 			}
 		}
 	}
@@ -451,13 +452,31 @@ export class FileSystemEventManager implements Closable {
 	 * @param polledPaths Paths already settled by the current batch
 	 */
 	async #reconcileRemovedDirectories(events: Event[], polledPaths: ReadonlySet<Path>): Promise<void> {
-		const directories = events.filter(([ type ]) => type === FileSystemEvent.UNLINK_DIR).map(([ , path ]) => path);
-		if (directories.length === 0 || this.#abortSignal.aborted) { return }
+		let directories: Set<Path> | undefined;
+
+		for (const [ type, path ] of events) {
+			if (type === FileSystemEvent.UNLINK_DIR) { (directories ??= new Set()).add(path) }
+		}
+
+		if (!directories || this.#abortSignal.aborted) { return }
 
 		const descendants: Path[] = [];
 		for (const path of this.#fileSystemPoller.stats.keys()) {
-			if (!polledPaths.has(path) && this.#isSubRoot(path) && directories.some((directory) => FileSystem.isSubPath(directory, path)) && !this.#isIgnored(path)) {
-				descendants.push(path);
+			if (polledPaths.has(path) || !this.#isSubRoot(path)) { continue }
+
+			// Walk ancestors once per path rather than comparing it with every removed directory.
+			let ancestor = path;
+			while (ancestor !== this.#folderPath) {
+				const parent = dirname(ancestor);
+
+				if (parent === ancestor) { break }
+
+				ancestor = parent;
+
+				if (directories.has(ancestor)) {
+					if (!this.#isIgnored(path)) { descendants.push(path) }
+					break;
+				}
 			}
 		}
 

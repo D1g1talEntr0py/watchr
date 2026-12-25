@@ -307,6 +307,8 @@ Move subscriptions into the constructor options before calling `start()`. Initia
 
 Previous-version benchmark numbers are omitted: they do not validate the redesigned API. Compare builds on the same machine with matching fixtures and options, including `emitInitial`, `recursive`, and cleanup. Native subscribe-only readiness is not equivalent to Watchr's attachment plus initial scan.
 
+The comparison uses no ignore rules. With `ignore`, Watchr reads up to eight directories concurrently, starting the next eligible read as each slot frees up. Each scan checks entries in breadth-first discovery order, not read completion order, and never descends into ignored directories. Measure with your application's filters when evaluating startup. The default `renameTimeout: 0` tracks paths and stats without retaining per-event inode history; a positive timeout retains that history for cross-batch matching.
+
 ```bash
 pnpm bench           # internal hot-path microbenchmarks
 pnpm bench:compare   # startup, close, heap, latency, bursts, file/directory renames

@@ -73,52 +73,63 @@ export class FileRenameHandler implements Closable {
 	handleBatch(events: readonly Event[], timeout: number = renameTimeout, shouldContinue?: () => boolean): void {
 		const generation = this.#generation;
 		const changedPaths = new Set<Path>();
+
 		for (const [ type, path ] of events) {
-			if (type === FileSystemEvent.CHANGE) {
-				changedPaths.add(path);
-				changedPaths.add(resolve(path));
-			}
+			if (type === FileSystemEvent.CHANGE) { changedPaths.add(path) }
 		}
 
 		if (timeout > 0) {
 			for (const [ type, path, stats ] of events) {
 				if (generation !== this.#generation || shouldContinue?.() === false) { return }
+
 				if (type === FileSystemEvent.CHANGE) {
 					this.handleChange(path, stats);
 				} else {
 					this.getLockTargetEvent(type, path, stats, timeout, changedPaths);
 				}
 			}
+
 			return;
 		}
 
 		const groups = new Map<string, { adds: number[], unlinks: number[] }>();
 		const pathCounts = new Map<Path, number>();
+
 		for (const [ index, [ type, path, stats ] ] of events.entries()) {
 			pathCounts.set(path, (pathCounts.get(path) ?? 0) + 1);
+
 			const adding = type === FileSystemEvent.ADD || type === FileSystemEvent.ADD_DIR;
-			const removing = type === FileSystemEvent.UNLINK || type === FileSystemEvent.UNLINK_DIR;
-			if ((!adding && !removing) || !stats.inodeNumber || stats.inodeNumber < 0) { continue }
-			const directory = type === FileSystemEvent.ADD_DIR || type === FileSystemEvent.UNLINK_DIR;
-			const key = `${directory ? InodeType.DIR : InodeType.FILE}:${stats.inodeNumber}`;
+
+			if ((!adding && !(type === FileSystemEvent.UNLINK || type === FileSystemEvent.UNLINK_DIR)) || !stats.inodeNumber || stats.inodeNumber < 0) { continue }
+
+			const key = `${type === FileSystemEvent.ADD_DIR || type === FileSystemEvent.UNLINK_DIR ? InodeType.DIR : InodeType.FILE}:${stats.inodeNumber}`;
+
 			let group = groups.get(key);
-			if (group === undefined) {
-				group = { adds: [], unlinks: [] };
-				groups.set(key, group);
-			}
+			if (group === undefined) { groups.set(key, group = { adds: [], unlinks: [] }) }
+
 			(adding ? group.adds : group.unlinks).push(index);
 		}
 
 		const replacements = new Map<number, Event>();
 		const skipped = new Set<number>();
+
 		for (const { adds, unlinks } of groups.values()) {
 			if (adds.length !== 1 || unlinks.length !== 1) { continue }
+
 			const addIndex = adds[0]!;
 			const unlinkIndex = unlinks[0]!;
 			const [ addType, to, stats ] = events[addIndex]!;
 			const [ , from ] = events[unlinkIndex]!;
-			if (from === to || pathCounts.get(from) !== 1 || pathCounts.get(to) !== 1 || changedPaths.has(resolve(to)) || changedPaths.has(resolve(from))) { continue }
+
+			if (from === to || pathCounts.get(from) !== 1 || pathCounts.get(to) !== 1) { continue }
+
+			if (changedPaths.size) {
+				const canonical = this.#getCanonicalChangedPaths(changedPaths);
+				if (this.#hasChangedPath(canonical, to) || this.#hasChangedPath(canonical, from)) { continue }
+			}
+
 			if (this.#fileSystemStateManager.paths.find(stats.inodeNumber, (path) => path !== to) !== undefined) { continue }
+
 			replacements.set(Math.min(addIndex, unlinkIndex), [ addType === FileSystemEvent.ADD_DIR ? FileSystemEvent.RENAME_DIR : FileSystemEvent.RENAME, from, stats, to ]);
 			skipped.add(Math.max(addIndex, unlinkIndex));
 		}

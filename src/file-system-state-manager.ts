@@ -87,7 +87,7 @@ export class FileSystemStateManager {
 	/**
 	 * Updates the file system state for a specific path.
 	 * @param targetPath - The path to update.
-	 * @param options - Optional stat cancellation signal/timeout and symlink handling.
+	 * @param options - Stat cancellation, timeout, symlink handling and event-inode tracking.
 	 * @returns The file system events that occurred, each paired with the stats to emit it with.
 	 */
 	async update(targetPath: Path, options?: StateUpdateOptions): Promise<StateEvent[]> {
@@ -102,10 +102,11 @@ export class FileSystemStateManager {
 
 		if (generation !== this.#generation) { return [] }
 
-		const events = this.#determineEvents(this.#stats.get(targetPath), nextStats);
+		const previousStats = this.#stats.get(targetPath);
+		const events = this.#determineEvents(previousStats, nextStats);
 
-		this.#updateStats(targetPath, nextStats);
-		this.#updateInodes(targetPath, events);
+		this.#updateStats(targetPath, previousStats, nextStats);
+		if (options?.trackEventInodes !== false) { this.#updateInodes(targetPath, events) }
 
 		return events;
 	}
@@ -195,11 +196,10 @@ export class FileSystemStateManager {
 	/**
 	 * Updates the file system state for a specific path.
 	 * @param targetPath - The path to update.
+	 * @param previousStats - The stats used to determine the events.
 	 * @param stats - The new stats for the path.
 	 */
-	#updateStats(targetPath: Path, stats?: WatchrStats) {
-		const previousStats = this.#stats.get(targetPath);
-
+	#updateStats(targetPath: Path, previousStats: WatchrStats | undefined, stats: WatchrStats | undefined) {
 		if (previousStats && (!stats || previousStats.inodeNumber !== stats.inodeNumber)) {
 			this.#paths.deleteValue(previousStats.inodeNumber, targetPath);
 			this.#recordVacated(previousStats.inodeNumber);

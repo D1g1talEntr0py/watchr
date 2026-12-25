@@ -96,6 +96,8 @@ type StatOptions = {
 
 /** Options for one `FileSystemStateManager.update()` poll. */
 type StateUpdateOptions = StatOptions & {
+	/** Whether to retain event-specific inode history. Defaults to true. */
+	trackEventInodes?: boolean;
 	/** When `false`, an untracked path that turns out to be a symlink (one extra `lstat`) is dropped instead of added. */
 	followSymlinks?: boolean | undefined;
 	/** Marks the resulting stats as a symlink; set by the initial scan, which knows the entry type from `readdir`. */

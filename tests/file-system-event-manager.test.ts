@@ -234,6 +234,29 @@ describe('Watchr native notification boundary', () => {
 		expect(error).not.toHaveBeenCalled();
 	});
 
+	it.each([ 0, 25 ])('tracks initial and live paths but only keeps event history for timed renames (timeout=%s)', async (renameTimeout) => {
+		const root = createTempRoot();
+		const directory = join(root, 'nested');
+		const file = join(directory, 'entry.txt');
+		mkdirSync(directory);
+		writeFileSync(file, 'original');
+		const create = vi.spyOn(FileSystemEventManager, 'newInstance');
+		const watcher = await createReadyWatcher(root, { emitInitial: true, renameTimeout });
+		const state = create.mock.calls[0]![0];
+		const { events } = collectEvents(watcher);
+
+		expect(events.map(({ path }) => path)).toEqual([ root, directory, file ]);
+		const changed = waitForEvent(watcher, FileSystemEvent.CHANGE, { path: file });
+		writeFileSync(file, 'changed contents');
+		nativeWatchers.get(root)!.emit('change', 'change', join('nested', 'entry.txt'));
+		await changed;
+		expect(events).toHaveLength(4);
+		for (const { path, event, stats } of events) {
+			expect(state.paths.find(stats.inodeNumber, (candidate) => candidate === path)).toBe(path);
+			expect(state.getInodeNumber(path, event)).toBe(renameTimeout > 0 ? stats.inodeNumber : undefined);
+		}
+	});
+
 	it.skipIf(process.platform === 'win32').each([ false, true ])('seeds initial state and symlink stats before live changes (emitInitial=%s)', async (emitInitial) => {
 		const root = createTempRoot();
 		const file = join(root, 'entry.txt');
@@ -819,6 +842,28 @@ describe('Watchr native notification boundary', () => {
 		expect(events[0]).toMatchObject({ event: FileSystemEvent.CHANGE, path: leaf });
 		expect(native.close).not.toHaveBeenCalled();
 		expect(errors).toEqual([]);
+	});
+
+	it('reconciles multiple removed subtrees without polling similarly named siblings', async () => {
+		const root = createTempRoot();
+		const directories = [ 'one', 'two', 'one-more' ];
+		for (const name of directories) {
+			mkdirSync(join(root, name, 'nested'), { recursive: true });
+			writeFileSync(join(root, name, 'nested', 'leaf'), 'x');
+		}
+		const watcher = await createReadyWatcher(root);
+		const { events } = collectEvents(watcher);
+		const update = vi.spyOn(FileSystemStateManager.prototype, 'update');
+		const expected: string[] = [];
+		for (const name of [ 'one', 'two' ]) {
+			const path = join(root, name);
+			expected.push(path, join(path, 'nested'), join(path, 'nested', 'leaf'));
+			rmSync(path, { recursive: true });
+			nativeWatchers.get(root)!.emit('change', 'rename', name);
+		}
+		await vi.waitFor(() => expect(events).toHaveLength(expected.length));
+		expect(events.map(({ path }) => path).sort()).toEqual(expected.sort());
+		expect(update.mock.calls.map(([ path ]) => path).sort()).toEqual(expected);
 	});
 
 	it('reconciles a directory-to-file replacement without removing surviving hardlink state', async () => {

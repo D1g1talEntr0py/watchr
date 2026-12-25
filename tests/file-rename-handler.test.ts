@@ -74,7 +74,7 @@ describe('FileRenameHandler', () => {
 		expect(lock).not.toHaveBeenCalled();
 	});
 
-	it.each([ 'kind', 'zero', 'missing', 'same-path', 'many-adds', 'many-unlinks', 'many-both', 'tracked-link', 'changed-target', 'replacement' ])('preserves all plain events for unsafe batch identity: %s', (scenario) => {
+	it.each([ 'kind', 'zero', 'missing', 'same-path', 'many-adds', 'many-unlinks', 'many-both', 'tracked-link', 'changed-target', 'changed-alias', 'replacement' ])('preserves all plain events for unsafe batch identity: %s', (scenario) => {
 		const { handler, emitted, resolver } = createHandler();
 		const root = createTempRoot();
 		const from = join(root, 'from');
@@ -91,6 +91,7 @@ describe('FileRenameHandler', () => {
 		if (scenario === 'many-both') { events.push([ FileSystemEvent.UNLINK, join(root, 'third'), stats ], [ FileSystemEvent.ADD, join(root, 'fourth'), stats ]) }
 		if (scenario === 'tracked-link') { handler.fileStateManager.paths.set(stats.inodeNumber, join(root, 'third')) }
 		if (scenario === 'changed-target') { events.push([ FileSystemEvent.CHANGE, to, stats ]) }
+		if (scenario === 'changed-alias') { events.push([ FileSystemEvent.CHANGE, `${root}/./to`, stats ]) }
 		if (scenario === 'replacement') { events.push([ FileSystemEvent.ADD_DIR, from, stats ]) }
 		const lock = vi.spyOn(handler, 'getLockTargetEvent');
 		const timer = vi.spyOn(resolver, 'add');
